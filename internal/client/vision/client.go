@@ -8,30 +8,46 @@ import (
 	imagepb "cloud.google.com/go/vision/v2/apiv1/visionpb"
 )
 
-type Client struct {
+type Client interface {
+	DetectLabelsFromURI(ctx context.Context, imageURI string, limit int) ([]string, error)
+	DetectLabelsFromBytes(ctx context.Context, image []byte, limit int) ([]string, error)
+	Close() error
+}
+
+type GoogleVisionClient struct {
 	client *vision.ImageAnnotatorClient
 }
 
-func NewClient(ctx context.Context) (*Client, error) {
+func NewGoogleVisionClient(ctx context.Context) (*GoogleVisionClient, error) {
 	c, err := vision.NewImageAnnotatorClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("new image annotator client: %w", err)
 	}
 
-	return &Client{client: c}, nil
+	return &GoogleVisionClient{client: c}, nil
 }
 
-func (c *Client) Close() error {
+func (c *GoogleVisionClient) Close() error {
 	return c.client.Close()
 }
 
-func (c *Client) TagsByImageURI(ctx context.Context, imageURI string, limit int) ([]string, error) {
+func (c *GoogleVisionClient) DetectLabelsFromURI(ctx context.Context, imageURI string, limit int) ([]string, error) {
 	img := &imagepb.Image{
 		Source: &imagepb.ImageSource{
 			ImageUri: imageURI,
 		},
 	}
+	return c.detectLabels(ctx, img, limit)
+}
 
+func (c *GoogleVisionClient) DetectLabelsFromBytes(ctx context.Context, image []byte, limit int) ([]string, error) {
+	img := &imagepb.Image{
+		Content: image,
+	}
+	return c.detectLabels(ctx, img, limit)
+}
+
+func (c *GoogleVisionClient) detectLabels(ctx context.Context, img *imagepb.Image, limit int) ([]string, error) {
 	req := &imagepb.AnnotateImageRequest{
 		Image: img,
 		Features: []*imagepb.Feature{
@@ -53,6 +69,5 @@ func (c *Client) TagsByImageURI(ctx context.Context, imageURI string, limit int)
 			tags = append(tags, label.Description)
 		}
 	}
-
 	return tags, nil
 }

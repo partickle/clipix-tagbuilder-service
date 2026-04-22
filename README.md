@@ -1,65 +1,112 @@
 # clipix-tagbuilder-service
 
-Go микросервис, который присваивает теги изображениям через Google Cloud Vision API (Label Detection).
+Go-микросервис для анализа изображений и получения тегов (labels) через Google Cloud Vision API.
 
-## Структура
+## Project tree
 
-- `cmd/tagbuilder` - точка входа сервиса.
-- `internal/config` - загрузка конфигурации из переменных окружения.
-- `internal/http` - HTTP сервер и обработчики.
-- `internal/vision` - клиент для Google Cloud Vision API.
+```text
+.
+├── cmd
+│   └── tagbuilder
+│       └── main.go
+├── internal
+│   ├── client
+│   │   └── vision
+│   │       └── client.go
+│   ├── config
+│   │   ├── config.go
+│   │   └── errors.go
+│   ├── handler
+│   │   └── http
+│   │       ├── handler.go
+│   │       ├── middleware.go
+│   │       └── server.go
+│   └── service
+│       └── analyzer
+│           ├── service.go
+│           └── service_test.go
+├── .env.example
+├── Dockerfile
+├── go.mod
+└── README.md
+```
 
 ## Требования
 
-- Go 1.24+
-- Проект в Google Cloud с включенным Vision API
-- Service Account JSON и переменная `GOOGLE_APPLICATION_CREDENTIALS`
+- Go 1.25+
+- Включенный Google Cloud Vision API
+- Service Account JSON
+- Переменная `GOOGLE_APPLICATION_CREDENTIALS`
 
-## Запуск
+## Environment variables
 
-1. Скопируй `.env.example` в `.env` и задай значения.
-2. Установи зависимости:
+- `PORT` - порт HTTP сервера (default: `8080`)
+- `MAX_UPLOAD_MB` - максимальный размер загружаемого файла в MB (default: `10`)
+- `GOOGLE_APPLICATION_CREDENTIALS` - путь к service-account JSON
+
+## Локальный запуск
 
 ```bash
 go mod tidy
-```
-
-3. Запусти сервис:
-
-```bash
 go run ./cmd/tagbuilder
 ```
 
-Сервис поднимется на `http://localhost:8080` (или `PORT`).
+Healthcheck:
+
+```bash
+curl http://localhost:8080/healthz
+```
+
+## Docker запуск
+
+Сборка:
+
+```bash
+docker build -t clipix-tagbuilder-service .
+```
+
+Запуск:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -e PORT=8080 \
+  -e MAX_UPLOAD_MB=10 \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/gcp.json \
+  -v $(pwd)/secrets:/secrets \
+  clipix-tagbuilder-service
+```
 
 ## API
 
-### Healthcheck
+### POST /analyze
 
-`GET /healthz`
+Возвращает массив тегов от Google Vision Label Detection.
 
-Ответ:
+Вариант 1: JSON с URL изображения:
 
-```json
-{"status":"ok"}
+```bash
+curl -X POST http://localhost:8080/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"image_url":"https://example.com/cat.jpg","limit":8}'
 ```
 
-### Получить теги
+Вариант 2: multipart/form-data с файлом:
 
-`POST /v1/tags`
-
-Тело запроса:
-
-```json
-{
-  "image_uri": "gs://my-bucket/my-image.jpg",
-  "limit": 10
-}
+```bash
+curl -X POST http://localhost:8080/analyze \
+  -F "image=@./cat.jpg" \
+  -F "limit=10"
 ```
 
-`image_uri` обязателен, `limit` опционален.
+Вариант 3: multipart/form-data с URL:
 
-Ответ:
+```bash
+curl -X POST http://localhost:8080/analyze \
+  -F "image_url=https://example.com/cat.jpg" \
+  -F "limit=10"
+```
+
+Пример ответа:
 
 ```json
 {
